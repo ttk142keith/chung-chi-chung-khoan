@@ -35,14 +35,25 @@ service cloud.firestore {
     function changed() { return request.resource.data.diff(resource.data).affectedKeys(); }
     function stampOk(f) { return !(f in changed()) || request.resource.data[f] == request.time; }
 
-    // Form khai báo (DAC-TA mục 1)
-    function validDecl(d) {
-      return d.name is string && d.name.size() >= 2 && d.name.size() <= 80
+    // Hồ sơ học viên. Giữ luồng cũ trong lúc chuyển phiên bản.
+    function hasText(v, maxLen) {
+      return v is string && v.size() <= maxLen && v.matches('.*[^[:space:]].*');
+    }
+    function validWork(d) {
+      return hasText(d.name, 80) && d.name.size() >= 2
+        && hasText(d.company, 150) && hasText(d.department, 150);
+    }
+    function validLegacy(d) {
+      return !d.keys().hasAny(['company', 'department'])
+        && d.name is string && d.name.size() >= 2 && d.name.size() <= 80
         && d.phone is string && d.phone.matches('[0-9+ .()-]{8,20}')
-        && d.org is string && d.org.size() <= 150          // đơn vị: để trống được (học ở đơn vị khác / chưa đi làm)
+        && d.org is string && d.org.size() <= 150
         && d.exams is list && d.exams.size() >= 1 && d.exams.hasOnly(['cccm', 'cchn', 'cchnqlq'])
         && d.examDate is string && d.examDate.matches('([0-9]{4}-[0-9]{2}-[0-9]{2})?')
         && d.referrer is string && d.referrer.size() <= 80;
+    }
+    function validDecl(d) {
+      return d.keys().hasAny(['company', 'department']) ? validWork(d) : validLegacy(d);
     }
 
     // Giá trị hợp lệ khi admin ghi hồ sơ
@@ -62,7 +73,7 @@ service cloud.firestore {
       // (1) Tự tạo hồ sơ khi gửi khai báo: luôn là user / pending, email phải đã xác minh
       allow create: if isSelf(uid)
         && request.auth.token.email_verified == true
-        && request.resource.data.keys().hasOnly(['uid', 'email', 'provider', 'name', 'phone', 'org',
+        && request.resource.data.keys().hasOnly(['uid', 'email', 'provider', 'name', 'company', 'department', 'phone', 'org',
              'exams', 'examDate', 'referrer', 'role', 'status', 'createdAt', 'updatedAt', 'submittedAt'])
         && request.resource.data.uid == uid
         && request.resource.data.email == request.auth.token.email
@@ -72,6 +83,8 @@ service cloud.firestore {
         && request.resource.data.createdAt == request.time
         && request.resource.data.updatedAt == request.time
         && request.resource.data.submittedAt == request.time
+        && (!request.resource.data.keys().hasAny(['company', 'department'])
+            || !request.resource.data.keys().hasAny(['phone', 'org', 'exams', 'examDate', 'referrer']))
         && validDecl(request.resource.data);
 
       // (2) Admin tạo tài khoản cho người khác — hoạt động ngay
@@ -81,9 +94,13 @@ service cloud.firestore {
       //     Không tự đổi được vai trò, hạn dùng, kỳ thi được mở, người duyệt… Bị chặn thì không sửa được gì.
       allow update: if isSelf(uid)
         && resource.data.status != 'locked'
-        && changed().hasOnly(['name', 'phone', 'org', 'exams', 'examDate', 'referrer',
+        && changed().hasOnly(['name', 'company', 'department', 'phone', 'org', 'exams', 'examDate', 'referrer',
              'updatedAt', 'submittedAt', 'status', 'lastActiveAt', 'summary'])
-        && (!changed().hasAny(['name', 'phone', 'org', 'exams', 'examDate', 'referrer'])
+        && (!resource.data.keys().hasAny(['company', 'department'])
+            || request.resource.data.keys().hasAll(['company', 'department']))
+        && (!request.resource.data.keys().hasAny(['company', 'department'])
+            || !changed().hasAny(['phone', 'org', 'exams', 'examDate', 'referrer']))
+        && (!changed().hasAny(['name', 'company', 'department', 'phone', 'org', 'exams', 'examDate', 'referrer'])
             || validDecl(request.resource.data))
         && (request.resource.data.status == resource.data.status
             || (resource.data.status == 'rejected' && request.resource.data.status == 'pending'))

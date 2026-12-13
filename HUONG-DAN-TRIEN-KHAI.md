@@ -55,7 +55,7 @@ Ngân hàng câu hỏi demo ban đầu trống: đăng nhập `admin@demo.test` 
    - [ ] Tài khoản thường mở `/admin.html` thì thấy "Không có quyền".
    - [ ] Firestore console → **Rules → Rules Playground**: thử đọc `users/<uid người khác>` khi đăng nhập bằng tài khoản thường. Kết quả phải là bị từ chối.
 4. **Nạp ngân hàng câu hỏi** (làm một lần, sau đó mỗi khi bản cũ có cập nhật):
-   1. Đăng luật bảo mật mới nhất: mở Firestore → **Rules**, dán toàn bộ file `firestore.rules`, bấm **Publish**. Bản 07/12 có thay đổi phần `bank` (giới hạn theo kỳ thi), cho phép để trống ô "Công ty / phòng ban / chi nhánh" khi khai báo, và cho phép ghi lại bài thi thử của chính mình (`exams`, dùng khi đồng bộ tiến độ).
+   1. Kiểm tra quy tắc Firestore hiện hành trước khi phát hành. Bản ngày 13/12/2026 bổ sung tên hiển thị, công ty và đơn vị công tác. Giữ luồng cũ trong thời gian chuyển phiên bản. Bản trên máy chủ chưa mở quyền cập nhật lại kết quả thi tại `exams` có trong tệp Git. Đối chiếu phần này trước khi triển khai toàn bộ tệp.
    2. Đăng nhập admin → **Trang quản trị** → tab **Ngân hàng câu hỏi**.
    3. Ở ô **File index.html bản cũ**, chọn file `OnTapCCCM-BanDayDu\index.html` (bản đầy đủ trên OneDrive, hiện là bản 18/11).
       File chỉ được đọc trên máy, không bị sửa. Danh sách tài khoản / mật khẩu cũ trong file không được gửi lên.

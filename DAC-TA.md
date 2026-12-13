@@ -10,7 +10,7 @@ Chốt với user ngày 03/12/2026. Ký hiệu: ✅ user chốt · 🔸 mặc đ
   1. Đăng nhập Google → khai báo → chờ duyệt.
   2. Tự đăng ký bằng email thật + mật khẩu → khai báo → chờ duyệt.
   3. Admin tạo tài khoản bằng email thật → hoạt động ngay.
-- ✅ **Form khai báo**: Họ tên, Email (tự điền), Số điện thoại, Công ty / phòng ban / chi nhánh (không bắt buộc — có người học ở đơn vị khác hoặc chưa đi làm), Kỳ thi đang ôn + ngày dự thi, Người giới thiệu.
+- ✅ **Đăng ký từ 13/12/2026** — Email đăng nhập đã xác minh, tên tài khoản hiển thị, công ty và đơn vị công tác. Google không cần mật khẩu riêng. Firebase Authentication quản lý mật khẩu đăng ký trực tiếp. Hồ sơ mới chờ Admin hoặc quản trị viên duyệt. Không hỏi ngày sinh, số điện thoại, người giới thiệu hay lịch thi. Hồ sơ cũ vẫn đọc được.
 - ✅ **Ba vai trò**: Admin / Quản trị viên (QTV) / Người dùng — xem mục 2.
 - ✅ **Bản cũ** (zip offline, file trên OneDrive, repo GitHub `testcccm`) chạy song song một thời gian rồi gỡ.
 - 🔸 Tự đăng ký bằng email: phải bấm link xác minh trong email rồi mới gửi khai báo được.
