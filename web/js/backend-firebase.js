@@ -1,3 +1,4 @@
+import {check,versionPlan} from './question-model.js';
 /* Backend thật: Firebase Auth + Firestore (gói Spark, không cần Cloud Functions).
    Giao diện hàm: xem chú thích đầu backend.js. */
 
@@ -343,35 +344,55 @@ export async function createBackend(config) {
       if (!s.exists()) throw Object.assign(new Error(`Thiếu phần "${id}" của ngân hàng câu hỏi — tải lại trang.`), { code: 'not-found' });
       return s.data();
     },
-    /* Nạp bản mới: ghi các phần thay đổi → bankMeta/index + lịch sử + nhật ký (1 batch) → xoá phần thừa.
-       Ghi phần trước, mục lục sau: lỗi giữa chừng thì app vẫn dùng mục lục cũ, bấm nạp lại được. */
-    async saveBank({ chunks, upload, remove, meta }, me, onProgress = () => {}) {
-      const uid = auth.currentUser.uid, byName = (me && (me.name || me.email)) || '';
-      let n = 0;
-      onProgress(0, upload.length);
-      for (const c of upload) {
-        await F.setDoc(F.doc(db, 'bank', c.id), {
-          set: c.set, path: c.path, part: c.part, parts: c.parts, programs: c.programs,
-          bytes: c.bytes, count: c.count, hash: c.hash, data: c.data, updatedAt: ts(), updatedBy: uid,
-        });
-        onProgress(++n, upload.length);
-      }
-      const b = F.writeBatch(db);
-      const index = {
-        ...meta,
-        chunks: chunks.map(({ id, set, path, part, parts, programs, bytes, count, hash }) => ({ id, set, path, part, parts, programs, bytes, count, hash })),
-        importedAt: ts(), importedBy: uid, importedByName: byName,
-      };
-      b.set(F.doc(db, 'bankMeta', 'index'), index);
-      const summary = { version: meta.version, build: meta.build || '', source: meta.source || {}, totals: meta.totals || {}, changed: upload.length, removed: remove.length };
-      b.set(F.doc(F.collection(db, 'bankHistory')), { type: 'import', by: uid, byName, at: ts(), ...summary });
-      auditInto(b, 'import-bank', { id: '', email: '' }, summary, me);
-      await b.commit();
-      for (let i = 0; i < remove.length; i += 450) {
-        const d = F.writeBatch(db);
-        remove.slice(i, i + 450).forEach(id => d.delete(F.doc(db, 'bank', id)));
-        await d.commit();
-      }
+    async bankRequests() {
+      const c=F.collection(db,'bankRequests'),uid=auth.currentUser.uid;
+      const me=await F.getDoc(userRef(uid));
+      const result=await F.getDocs(me.data().role==='admin'?c:F.query(c,F.where('author','==',uid)));
+      return result.docs.map(toProfile).sort((a,b)=>b.at-a.at);
+    },
+    async proposeBank(r,me) {
+      await F.addDoc(F.collection(db,'bankRequests'),{...r,author:auth.currentUser.uid,name:me.name,at:ts(),status:'pending'});
+    },
+    async rejectBank(r,comment,me) {
+      const ref=F.doc(db,'bankRequests',r.id);
+      await F.runTransaction(db,async tx=>{
+        const d=(await tx.get(ref)).data();
+        check(d?.status==='pending','Đề xuất đã được xử lý.');
+        tx.update(ref,{status:'rejected',reviewer:auth.currentUser.uid,reviewedAt:ts(),comment});
+        auditInto(tx,'reject-bank',{id:r.id},{action:d.action,subject:d.subject},me);
+      });
+    },
+    async versions() {
+      const list=await F.getDocs(F.collection(db,'bankVersions'));
+      return list.docs.map(toProfile).sort((a,b)=>b.version-a.version);
+    },
+    async saveBank(plan,me,onProgress=()=>{}) {
+      const uid=auth.currentUser.uid, byName=me.name||me.email||'';
+      const indexRef=F.doc(db,'bankMeta','index');
+      const cur=(await F.getDoc(indexRef)).data();
+      const {meta,request}=plan;
+      check((cur?.version||0)+1===meta.version,'Kho đề đã thay đổi. Hãy tải lại trước khi duyệt.');
+      const {index,writes}=versionPlan(cur,plan);
+      check(writes.length<450 && writes.reduce((s,c)=>s+c.bytes,0)<8000000,'Bản thay đổi quá lớn. Hãy chia thành nhiều lần nhập.');
+      const req=request && F.doc(db,'bankRequests',request.id);
+      const summary={version:meta.version,source:meta.source,totals:meta.totals,build:meta.build,changed:writes.length,removed:plan.remove.length,requestId:index.requestId};
+      onProgress(0,writes.length);
+      await F.runTransaction(db,async tx=>{
+        const current=(await tx.get(indexRef)).data();
+        check((current?.version||0)+1===meta.version,'Có phiên bản mới. Hãy tải lại kho đề.');
+        if(req) {
+          const actual=(await tx.get(req)).data();
+          check(actual?.status==='pending' && actual.author!==uid &&
+            ['author','subject','action','qid','before','after','reason'].every(k=>request[k]===actual[k]),'Đề xuất đã thay đổi hoặc đã được xử lý.');
+          tx.update(req,{status:'approved',reviewer:uid,reviewedAt:ts(),publishedVersion:meta.version});
+        }
+        if(current) tx.set(F.doc(db,'bankVersions',String(current.version)),current);
+        for(const c of writes) tx.set(F.doc(db,'bank',c.id),{...c,updatedAt:ts(),updatedBy:uid});
+        tx.set(indexRef,{...index,importedAt:ts(),importedBy:uid,importedByName:byName});
+        tx.set(F.doc(F.collection(db,'bankHistory')),{type:plan.type||'import',by:uid,byName,at:ts(),...summary});
+        auditInto(tx,req?'approve-bank':(plan.type||'import-bank'),{id:index.requestId},summary,me);
+      });
+      onProgress(writes.length,writes.length);
     },
   };
 }

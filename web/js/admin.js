@@ -1,5 +1,5 @@
 /* Trang quản trị tài khoản (DAC-TA mục 2, GĐ1).
-   - QTV: xem hồ sơ đang chờ, duyệt / từ chối.
+   - QTV: duyệt hồ sơ học viên, đề xuất thay đổi câu hỏi để Admin duyệt.
    - Admin: thêm danh sách tài khoản (chặn / bỏ chặn, xoá, hạn dùng, kỳ thi được mở, vai trò) và tạo tài khoản.
    Quyền thật nằm ở firestore.rules — giao diện chỉ ẩn những gì không được làm. */
 import {
@@ -7,6 +7,8 @@ import {
   fmtDate, fmtDateTime, dateInputToMs, msToDateInput, isoToVn, timeAgo, isEmail, errMsg, workRows, readDecl, validateDecl,
   paintThemeButtons, toast, busy, demoBadge, programShort, ic, subjectIcon, MOTIF,
 } from './common.js';
+import { mountQuestions } from './question-admin.js';
+import { logical } from './question-model.js';
 import { loadBackend } from './backend.js';
 import { extractOldApp, makeChunks, roundTripOk, programView } from './bank-format.js';
 
@@ -22,7 +24,7 @@ paintThemeButtons();
 boot();
 window.addEventListener('hashchange', () => {
   const k = location.hash.slice(1);
-  if (k !== st.tab && $(`[data-tab="${k}"]`)) showTab(k);
+  if (k !== st.tab && $$('[data-tab]').some(b=>b.dataset.tab===k)) showTab(k);
 });
 
 async function boot() {
@@ -71,7 +73,7 @@ function msgPage(icon, title, html, o = {}) {
 }
 
 /* ======================= khung trang ======================= */
-const TAB_ICON = { pending: 'exam', users: 'user', create: 'practice', bank: 'questions' };
+const TAB_ICON = { pending: 'exam', users: 'user', create: 'practice', questions:'questions', bank: 'questions' };
 /* nút riêng của trang quản trị trên thanh đầu trang (admin.html), đặt trước nút giao diện sáng/tối */
 function admBar(html) {
   $$('#barActions [data-adm]').forEach(e => e.remove());
@@ -83,13 +85,13 @@ function admBar(html) {
 function renderShell() {
   const admin = isAdminP(me);
   st.renderedRole = me.role;
-  const tabs = [['pending', 'Chờ duyệt']].concat(admin ? [['users', 'Tài khoản'], ['create', 'Tạo tài khoản'], ['bank', 'Ngân hàng câu hỏi']] : []);
+  const tabs = [['pending', 'Chờ duyệt']].concat(admin ? [['users', 'Tài khoản'], ['create', 'Tạo tài khoản'], ['bank', 'Nạp HTML']] : []).concat([['questions','Ngân hàng câu hỏi']]);
   const want = (location.hash || '').slice(1);
   st.tab = tabs.some(t => t[0] === want) ? want : 'pending';
   root.innerHTML = `<div class="wrap" id="adm">
     <div class="hero">
       <div><div class="eyebrow">Quản trị <span>/</span> ${admin ? 'Admin' : 'Quản trị viên'}</div>
-        <h1>Quản trị tài khoản</h1><p id="meLine"></p></div>
+        <h1>Quản trị học viện</h1><p id="meLine"></p></div>
       ${MOTIF}
     </div>
     <nav class="tabs" role="tablist" aria-label="Mục quản trị">
@@ -124,6 +126,7 @@ function showTab(k) {
   if (k === 'users') { if (!st.users) loadUsers(); else renderUsers(); }
   if (k === 'create') renderCreate();
   if (k === 'bank') renderBank();
+  if (k === 'questions' && !$('#p-questions').children.length) mountQuestions($('#p-questions'),be,me,openDialog,()=>{st.bank.meta=undefined;st.bank.prep=null;const el=$('#p-bank');if(el)el.innerHTML='';});
 }
 
 /* ======================= dùng chung: hộp thoại & bộ chọn ======================= */
@@ -679,7 +682,7 @@ async function prepareImport(file) {
     const chunks = await makeChunks(datasets);
     if (!roundTripOk(datasets, chunks)) throw userErr('Kiểm tra chia / ghép lại không khớp — dừng, không nạp. Báo lại cho người phát triển.');
     const cur = st.bank.meta;
-    const old = new Map(((cur && cur.chunks) || []).map(c => [c.id, c.hash]));
+    const old = new Map(((cur && cur.chunks) || []).map(c => [logical(c), c.hash]));
     const upload = chunks.filter(c => old.get(c.id) !== c.hash);
     const ids = new Set(chunks.map(c => c.id));
     const remove = [...old.keys()].filter(id => !ids.has(id));
@@ -726,6 +729,7 @@ function paintPrep() {
 async function doImport(older) {
   const p = st.bank.prep, cur = st.bank.meta;
   if (!p || st.bank.busy) return;
+  if (cur && !confirm('Nạp HTML thay toàn bộ kho, kể cả thay đổi đã duyệt trên web. Xác nhận đã kiểm tra các phần bị thay và số câu giảm?')) return;
   if (older && !confirm('File này CŨ HƠN bản đang có trên hệ thống. Vẫn nạp?')) return;
   st.bank.busy = true;
   const guard = e => { e.preventDefault(); e.returnValue = ''; };
@@ -738,6 +742,7 @@ async function doImport(older) {
     await be.saveBank({ chunks: p.chunks, upload: p.upload, remove: p.remove, meta }, me,
       (n, t) => { prog.innerHTML = pbar(n, t, 'Đang gửi phần'); });
     st.bank.prep = null;
+    $('#p-questions').innerHTML='';
     $('#bkPrep').innerHTML = `<div class="note note-ok">✓ Đã nạp phiên bản <b>#${meta.version}</b> (${p.upload.length} phần gửi lên${p.remove.length ? `, ${p.remove.length} phần bỏ đi` : ''}).
       Học viên nhận bản mới ở lần mở app tiếp theo.</div>`;
     fileInp.value = '';

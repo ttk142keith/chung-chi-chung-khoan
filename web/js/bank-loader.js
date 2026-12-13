@@ -1,3 +1,4 @@
+import { visibleBank } from './question-model.js';
 /* Tải ngân hàng câu hỏi cho app học viên.
    - Đọc bankMeta/index (1 lượt đọc) → danh sách phần + mã băm.
    - Chỉ lấy các phần thuộc kỳ thi tài khoản được mở (luật bảo mật cũng chặn phần không được phép).
@@ -46,7 +47,7 @@ export async function loadBank(be, profile, onProgress = () => {}) {
   if (stale.length) cache.del(stale).catch(() => {});
 
   const datasets = assemble(want.map((c, i) => ({ ...c, data: datas[i] })));
-  return { meta, datasets, fetched, total: want.length };
+  return { meta, datasets: visibleBank(datasets), fetched, total: want.length };
 }
 
 /* Gọi khi đăng xuất: máy dùng chung không giữ lại câu hỏi */

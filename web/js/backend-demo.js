@@ -1,3 +1,4 @@
+import {check,versionPlan} from './question-model.js';
 /* Backend DEMO — giả lập Firebase bằng localStorage để xem thử toàn bộ luồng khi chưa có project.
    Chỉ bật trên localhost bằng ?demo=1. Không gửi gì ra ngoài.
    Phiên đăng nhập lưu theo TAB (sessionStorage): mở 2 tab để một bên là người đăng ký, một bên là admin.
@@ -279,25 +280,44 @@ export function createBackend() {
       if (!p || !isActiveP(p) || !(isStaffP(p) || !c.programs.length || !mine.length || c.programs.some(x => mine.includes(x)))) throw fail('permission-denied');
       return c;
     },
-    async saveBank({ chunks, upload, remove, meta }, me, onProgress = () => {}) {
-      if (!isStaffP(myProfile())) throw fail('permission-denied');
-      const s = bankStore();
-      let n = 0;
-      onProgress(0, upload.length);
-      for (const c of upload) {
-        await wait(40);
-        await s.put('chunk:' + c.id, { set: c.set, path: c.path, part: c.part, parts: c.parts, programs: c.programs, bytes: c.bytes, count: c.count, hash: c.hash, data: c.data, updatedAt: Date.now() });
-        onProgress(++n, upload.length);
+    async bankRequests(){
+      const p=myProfile();
+      if(!isStaffP(p)) throw fail('permission-denied');
+      return ((await bankStore().get('requests'))||[]).filter(r=>isAdminP(p)||r.author===p.uid);
+    },
+    async proposeBank(r) {
+      const p=myProfile();
+      if(!isStaffP(p)||p.role!=='qtv') throw fail('permission-denied');
+      const store=bankStore(),all=(await store.get('requests'))||[];
+      all.unshift({...r,id:crypto.randomUUID(),at:Date.now(),author:p.uid,name:p.name,status:'pending'});
+      await store.put('requests',all);
+    },
+    async rejectBank(r,comment){
+      if(!isAdminP(myProfile())) throw fail('permission-denied');
+      const all=await this.bankRequests(),req=all.find(x=>x.id===r.id);
+      check(req?.status==='pending','Đề xuất đã được xử lý.');
+      Object.assign(req,{status:'rejected',comment});
+      await bankStore().put('requests',all);
+    },
+    async versions(){
+      if(!isAdminP(myProfile())) throw fail('permission-denied');
+      return (await bankStore().get('versions'))||[];
+    },
+    async saveBank(plan,me,onProgress=()=>{}) {
+      if(!isAdminP(myProfile())) throw fail('permission-denied');
+      const s=bankStore(),cur=await this.getBankMeta(),all=await this.bankRequests();
+      check((cur?.version||0)+1===plan.meta.version,'Kho đề đã thay đổi. Hãy tải lại.');
+      const {writes,index}=versionPlan(cur,plan);
+      if(plan.request) {
+        const req=all.find(x=>x.id===plan.request.id);
+        check(req?.status==='pending'&&req.author!==me.uid,'Đề xuất đã được xử lý.');
+        Object.assign(req,{status:'approved',publishedVersion:index.version});
       }
-      const mine = myProfile();
-      await s.put('meta', {
-        ...meta,
-        chunks: chunks.map(({ id, set, path, part, parts, programs, bytes, count, hash }) => ({ id, set, path, part, parts, programs, bytes, count, hash })),
-        importedAt: Date.now(), importedBy: mine.uid, importedByName: mine.name,
-      });
-      if (remove.length) await s.del(remove.map(id => 'chunk:' + id));
-      audit('import-bank', { uid: '', email: '' }, { version: meta.version, build: meta.build, changed: upload.length, removed: remove.length }, me);
-      save();
+      for(const c of writes)await s.put('chunk:'+c.id,c);
+      if(cur)await s.put('versions',[cur,...await this.versions()]);
+      await s.put('meta',{...index,importedAt:Date.now(),importedBy:me.uid,importedByName:me.name});
+      if(plan.request)await s.put('requests',all);
+      onProgress(writes.length,writes.length);
     },
   };
 }
