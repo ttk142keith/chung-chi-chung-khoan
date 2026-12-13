@@ -23,6 +23,33 @@ function randomPassword() {
   return Array.from(a, b => 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@#%'[b % 61]).join('');
 }
 
+// Firebase Auth 10.14.1 dùng gapi.iframes để mở popup. Chỉ chuẩn bị thư viện,
+// không mở cửa sổ, yêu cầu quyền hoặc bắt người học chờ lúc bấm đăng nhập.
+let warming = false, popupStarted = false;
+function prepareGoogle(authDomain) {
+  if (warming || popupStarted || navigator.connection?.saveData || !navigator.onLine) return;
+  warming = true;
+  for (const origin of ['https://accounts.google.com', 'https://' + authDomain]) {
+    const hint = document.createElement('link');
+    hint.rel = 'preconnect';
+    hint.href = origin;
+    document.head.append(hint);
+  }
+  const loadFrames = () => {
+    if (popupStarted || !window.gapi?.load || window.gapi.iframes?.Iframe) return;
+    const ignore = () => {}; // Khi lỗi, để SDK tự tải lại theo luồng thông thường.
+    try {
+      window.gapi.load('gapi.iframes', { callback: ignore, onerror: ignore, timeout: 8000, ontimeout: ignore });
+    } catch { /* Việc tải trước là tùy chọn. */ }
+  };
+  if (window.gapi?.load) return loadFrames();
+  const script = document.createElement('script');
+  script.async = true;
+  script.src = 'https://apis.google.com/js/api.js';
+  script.onload = loadFrames;
+  document.head.append(script);
+}
+
 export async function createBackend(config) {
   const [appM, A, F] = await Promise.all([
     import(SDK + 'firebase-app.js'),
@@ -110,7 +137,9 @@ export async function createBackend(config) {
     onAuth: cb => A.onAuthStateChanged(auth, u => cb(normUser(u))),
     redirectError: () => redirectP,
 
+    prepareGoogle: () => prepareGoogle(config.authDomain),
     async signInGoogle() {
+      popupStarted = true;
       const p = new A.GoogleAuthProvider();
       p.setCustomParameters({ prompt: 'select_account' });
       try {

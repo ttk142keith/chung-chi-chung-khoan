@@ -209,6 +209,7 @@ function renderLogin(view = 'login', opts = {}) {
     <div class="actions" style="margin-top:16px">
       <button class="btn btn-google btn-block" id="gBtn" type="button">${G_LOGO}<span>Tiếp tục với Google</span></button>
     </div>
+    <div id="googleHint" class="small muted" style="margin-top:8px" role="status" hidden></div>
     <div class="divider">hoặc dùng email</div>
     <form id="loginForm" novalidate>
       <div class="field"><label for="lEmail">Email đăng nhập</label>
@@ -225,10 +226,32 @@ function renderLogin(view = 'login', opts = {}) {
     ${demoAccounts()}`, { powered: true });
 
   const err = $('#lErr');
+  const hint = $('#googleHint');
+  if (!inApp) be.prepareGoogle?.();
   $('#gBtn').onclick = async e => {
     setNote(err, '');
+    hint.hidden = true;
     const done = busy(e.currentTarget, 'Đang mở Google…');
-    try { await be.signInGoogle(); track('login', { method: 'google' }); } catch (x) { if (!isSilentErr(x)) setNote(err, esc(errMsg(x))); } finally { done(); }
+    const help = setTimeout(() => {
+      if (!hint.isConnected) return;
+      hint.textContent = 'Hãy chọn tài khoản trong cửa sổ Google. Nếu chưa thấy, kiểm tra các thẻ đang mở.';
+      hint.hidden = false;
+    }, 4000);
+    const slow = setTimeout(() => {
+      if (!hint.isConnected) return;
+      hint.textContent = 'Nếu danh sách tài khoản vẫn chưa hiện, hãy đóng cửa sổ Google, kiểm tra kết nối và thử lại.';
+    }, 15000);
+    try {
+      await be.signInGoogle();
+      track('login', { method: 'google' });
+    } catch (x) {
+      if (!isSilentErr(x)) setNote(err, esc(errMsg(x)));
+    } finally {
+      clearTimeout(help);
+      clearTimeout(slow);
+      hint.hidden = true;
+      done();
+    }
   };
   $('#toForgot').onclick = () => renderLogin('forgot', { email: $('#lEmail').value.trim() });
   $('#toRegister').onclick = () => renderLogin('register', { email: $('#lEmail').value.trim() });
