@@ -77,6 +77,18 @@ export async function createBackend(config) {
       detail: detail || {},
     });
   }
+  // Chỉ xử lý đúng phiên bản hồ sơ mà người duyệt vừa xem.
+  function review(target, patch, action, detail, me) {
+    const ref = userRef(target.id);
+    return F.runTransaction(db, async tx => {
+      const current = toProfile(await tx.get(ref));
+      if (current?.status !== 'pending' || current.updatedAt !== target.updatedAt) {
+        throw Object.assign(new Error('stale-profile'), { userMessage: 'Hồ sơ đã thay đổi hoặc đã được xử lý. Hãy xem lại danh sách chờ duyệt.' });
+      }
+      tx.update(ref, patch);
+      auditInto(tx, action, target, detail, me);
+    });
+  }
   /* patch từ giao diện (mili-giây) -> giá trị Firestore */
   function toFs(patch) {
     const o = { ...patch };
@@ -162,7 +174,6 @@ export async function createBackend(config) {
       return qs.docs.map(toProfile);
     },
     async approve(target, opts, me) {
-      const b = F.writeBatch(db);
       const patch = {
         status: 'active',
         approvedBy: auth.currentUser.uid,
@@ -173,22 +184,17 @@ export async function createBackend(config) {
       const detail = {};
       if (opts && 'expiresAt' in opts) { patch.expiresAt = toTs(opts.expiresAt); detail.expiresAt = opts.expiresAt; }
       if (opts && 'programs' in opts) { patch.programs = opts.programs; detail.programs = opts.programs; }
-      b.update(userRef(target.id), patch);
-      auditInto(b, 'approve', target, detail, me);
-      await b.commit();
+      return review(target, patch, 'approve', detail, me);
     },
     async reject(target, reason, me) {
-      const b = F.writeBatch(db);
-      b.update(userRef(target.id), {
+      return review(target, {
         status: 'rejected',
         rejectReason: reason,
         rejectedBy: auth.currentUser.uid,
         rejectedByName: (me && (me.name || me.email)) || '',
         rejectedAt: ts(),
         updatedAt: ts(),
-      });
-      auditInto(b, 'reject', target, { reason }, me);
-      await b.commit();
+      }, 'reject', { reason }, me);
     },
     async updateUser(target, patch, me, action, detail) {
       const b = F.writeBatch(db);
@@ -216,8 +222,7 @@ export async function createBackend(config) {
         uid,
         email: data.email,
         provider: 'password',
-        name: data.name, phone: data.phone || '', org: data.org || '',
-        exams: [], examDate: '', referrer: '',
+        name: data.name, company: data.company, department: data.department,
         role: data.role || 'user',
         status: 'active',
         expiresAt: toTs(data.expiresAt),

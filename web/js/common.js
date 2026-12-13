@@ -63,30 +63,22 @@ export function timeAgo(ms) {
 }
 
 /* ---------- khai báo ---------- */
-export const DECL_FIELDS = ['name', 'phone', 'org', 'exams', 'examDate', 'referrer'];
+export const DECL_FIELDS = ['name', 'company', 'department'];
 export function readDecl(form) {
-  const v = n => (form.elements[n] ? form.elements[n].value : '').trim().replace(/\s+/g, ' ');
-  return {
-    name: v('name'),
-    phone: v('phone'),
-    org: v('org'),
-    exams: $$('input[name="exams"]:checked', form).map(i => i.value),
-    examDate: v('examDate'),
-    referrer: v('referrer'),
-  };
+  return Object.fromEntries(DECL_FIELDS.map(key =>
+    [key, form.elements.namedItem(key).value.trim().replace(/\s+/g, ' ')]));
 }
-/* Kiểm tra giống validDecl() trong firestore.rules — trả về {trường: lỗi} */
 export function validateDecl(d) {
-  const e = {};
-  if (d.name.length < 2) e.name = 'Nhập họ tên đầy đủ.';
-  else if (d.name.length > 80) e.name = 'Họ tên tối đa 80 ký tự.';
-  if (!/^[0-9+ .()-]{8,20}$/.test(d.phone) || (d.phone.match(/[0-9]/g) || []).length < 8) e.phone = 'Số điện thoại chưa đúng (ít nhất 8 chữ số).';
-  /* đơn vị không bắt buộc — có người học ở đơn vị khác hoặc chưa đi làm */
-  if (d.org.length > 150) e.org = 'Tối đa 150 ký tự.';
-  if (!d.exams.length) e.exams = 'Chọn ít nhất một kỳ thi.';
-  if (d.examDate && !/^\d{4}-\d{2}-\d{2}$/.test(d.examDate)) e.examDate = 'Ngày dự thi chưa đúng.';
-  if (d.referrer.length > 80) e.referrer = 'Tối đa 80 ký tự.';
-  return e;
+  const errors = {};
+  if (d.name.length < 2 || d.name.length > 80) errors.name = 'Tên tài khoản cần từ 2 đến 80 ký tự.';
+  if (!d.company || d.company.length > 150) errors.company = 'Nhập công ty công tác, tối đa 150 ký tự.';
+  if (!d.department || d.department.length > 150) errors.department = 'Nhập đơn vị công tác, tối đa 150 ký tự.';
+  return errors;
+}
+export function workRows(p) {
+  const row = (label, value) => `<dt>${label}</dt><dd>${esc(value)}</dd>`;
+  if (!p.company && !p.department && p.org) return row('Nơi công tác (hồ sơ cũ)', p.org);
+  return row('Công ty công tác', p.company || '—') + row('Đơn vị công tác', p.department || '—');
 }
 export const isEmail = s => /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(s);
 

@@ -10,7 +10,7 @@
      sự kiện window 'cccm:bank-ready' {detail: window.CCCM.bank} */
 import {
   APP_NAME, APP_SUB, PROGRAMS, ROLE_LABEL, PROVIDER_LABEL, $, $$, esc, isStaff, isAdminP, effectiveStatus,
-  fmtDate, fmtDateTime, isoToVn, daysLeft, readDecl, validateDecl, isEmail, errMsg, isSilentErr,
+  fmtDate, fmtDateTime, workRows, daysLeft, readDecl, validateDecl, isEmail, errMsg, isSilentErr,
   isInAppBrowser, paintThemeButtons, toast, busy, demoBadge, programShort, ic, MOTIF,
 } from './common.js';
 import { loadBackend, isLocalHost } from './backend.js';
@@ -202,16 +202,16 @@ function renderLogin(view = 'login', opts = {}) {
   const inApp = isInAppBrowser();
   showGate(`
     <h2>Đăng nhập</h2>
-    <p class="lead">Dùng tài khoản Google hoặc email đã đăng ký.</p>
+    <p class="lead">Dùng Google hoặc email. Tài khoản mới cần được Admin hoặc quản trị viên duyệt.</p>
     ${opts.notice || ''}
     ${inApp ? `<div class="note note-warn">Bạn đang mở trong Zalo / Facebook — Google không cho đăng nhập ở đây.
       Bấm <b>⋯</b> ở góc trên → <b>Mở bằng trình duyệt</b>, hoặc dùng email + mật khẩu bên dưới.</div>` : ''}
     <div class="actions" style="margin-top:16px">
-      <button class="btn btn-google btn-block" id="gBtn" type="button">${G_LOGO}<span>Đăng nhập bằng Google</span></button>
+      <button class="btn btn-google btn-block" id="gBtn" type="button">${G_LOGO}<span>Tiếp tục với Google</span></button>
     </div>
     <div class="divider">hoặc dùng email</div>
     <form id="loginForm" novalidate>
-      <div class="field"><label for="lEmail">Email</label>
+      <div class="field"><label for="lEmail">Email đăng nhập</label>
         <input class="input" id="lEmail" name="email" type="email" inputmode="email" autocomplete="username" spellcheck="false" placeholder="VD: abcd@gmail.com" value="${esc(opts.email || '')}" data-autofocus></div>
       <div class="field"><label for="lPw">Mật khẩu</label>
         <div class="pw"><input class="input" id="lPw" name="pw" type="password" autocomplete="current-password">
@@ -221,7 +221,7 @@ function renderLogin(view = 'login', opts = {}) {
       <button class="btn btn-pri btn-block" type="submit" style="margin-top:16px">Đăng nhập</button>
     </form>
     <div class="switch-line">Chưa có tài khoản? <button type="button" class="link" id="toRegister">Đăng ký bằng email</button>
-      <div class="small muted" style="margin-top:4px">Dùng Google thì không cần đăng ký — bấm nút Google ở trên.</div></div>
+      <div class="small muted" style="margin-top:4px">Lần đầu dùng Google, chọn “Tiếp tục với Google” rồi điền hồ sơ.</div></div>
     ${demoAccounts()}`, { powered: true });
 
   const err = $('#lErr');
@@ -249,9 +249,9 @@ function renderLogin(view = 'login', opts = {}) {
 function renderRegister(opts = {}) {
   showGate(`
     <h2>Đăng ký bằng email</h2>
-    <p class="lead">Dùng email thật bạn đang dùng — link xác minh sẽ được gửi tới email này.</p>
+    <p class="lead">Xác minh email, sau đó điền tên tài khoản và nơi công tác để gửi duyệt.</p>
     <form id="regForm" novalidate>
-      <div class="field"><label for="rEmail">Email</label>
+      <div class="field"><label for="rEmail">Email đăng nhập</label>
         <input class="input" id="rEmail" type="email" inputmode="email" autocomplete="username" spellcheck="false" placeholder="VD: abcd@gmail.com" value="${esc(opts.email || '')}" data-autofocus></div>
       <div class="field"><label for="rPw">Mật khẩu</label>
         <div class="pw"><input class="input" id="rPw" type="password" autocomplete="new-password" aria-describedby="rPwHint">
@@ -363,15 +363,14 @@ function renderVerify() {
 
 /* ======================= 3. Khai báo ======================= */
 const DECL_TEXT = {
-  create: ['Khai báo thông tin', 'Điền thông tin để quản trị viên duyệt tài khoản. Mục có dấu <span class="req">*</span> là bắt buộc.', 'Gửi khai báo'],
+  create: ['Hoàn tất đăng ký', 'Admin và quản trị viên dùng thông tin này để xét duyệt quyền học. Các mục có dấu <span class="req">*</span> là bắt buộc.', 'Gửi yêu cầu duyệt'],
   resubmit: ['Sửa khai báo và gửi lại', 'Sửa theo phản hồi của quản trị viên rồi gửi lại để được xem xét.', 'Gửi lại khai báo'],
   edit: ['Sửa khai báo', 'Khai báo đang chờ duyệt — sửa xong bấm Lưu.', 'Lưu thay đổi'],
-  profile: ['Hồ sơ của tôi', 'Cập nhật thông tin liên hệ và kỳ thi đang ôn.', 'Lưu thay đổi'],
+  profile: ['Hồ sơ của tôi', 'Cập nhật tên hiển thị và nơi công tác.', 'Lưu thay đổi'],
 };
 function renderDecl(mode) {
   const p = profile || {};
   const [title, lead, submitText] = DECL_TEXT[mode];
-  const exams = p.exams || [];
   const field = (id, label, input, req, hint = '') => `<div class="field" data-f="${id}">
       <label for="d_${id}">${label}${req ? ' <span class="req">*</span>' : ''}</label>${input}
       ${hint ? `<div class="hint">${hint}</div>` : ''}<div class="ferr" id="e_${id}"></div></div>`;
@@ -381,20 +380,14 @@ function renderDecl(mode) {
     ${mode === 'resubmit' && p.rejectReason ? `<div class="reason"><b>Phản hồi của quản trị viên:</b>\n${esc(p.rejectReason)}</div>` : ''}
     <form id="declForm" novalidate>
       <div class="grid2">
-        ${field('name', 'Họ và tên', `<input class="input" id="d_name" name="name" autocomplete="name" maxlength="80" placeholder="VD: Nguyễn Văn A" value="${esc(p.name || user.displayName || '')}" data-autofocus>`, true)}
-        ${field('email', 'Email', `<input class="input" id="d_email" value="${esc(user.email)}" readonly>`, false, 'Lấy theo tài khoản đăng nhập.')}
+        ${field('name', 'Tên tài khoản (tên hiển thị)', `<input class="input" id="d_name" name="name" autocomplete="name" maxlength="80" placeholder="VD: Nguyễn Văn A" value="${esc(p.name || user.displayName || '')}" data-autofocus>`, true)}
+        ${field('email', 'Email đăng nhập', `<input class="input" id="d_email" value="${esc(user.email)}" readonly>`, false, 'Lấy theo tài khoản đăng nhập.')}
       </div>
       <div class="grid2">
-        ${field('phone', 'Số điện thoại', `<input class="input" id="d_phone" name="phone" type="tel" inputmode="tel" autocomplete="tel" maxlength="20" placeholder="VD: 0901 234 567" value="${esc(p.phone || '')}">`, true)}
-        ${field('examDate', 'Ngày dự thi (dự kiến)', `<input class="input" id="d_examDate" name="examDate" type="date" value="${esc(p.examDate || '')}">`, false)}
+        ${field('company', 'Công ty công tác', `<input class="input" id="d_company" name="company" autocomplete="organization" maxlength="150" placeholder="VD: Chứng khoán ABC" value="${esc(p.company || '')}" required>`, true)}
+        ${field('department', 'Đơn vị công tác', `<input class="input" id="d_department" name="department" maxlength="150" placeholder="VD: Phòng Môi giới, Chi nhánh 1" value="${esc(p.department || '')}" required>`, true)}
       </div>
-      ${field('org', 'Công ty / phòng ban / chi nhánh', `<input class="input" id="d_org" name="org" autocomplete="organization" maxlength="150" placeholder="VD: Công ty Chứng khoán ABC — Phòng Môi giới" value="${esc(p.org || '')}">`, false, 'Không bắt buộc — để trống nếu chưa đi làm.')}
-      <div class="field" data-f="exams" role="group" aria-labelledby="examsLbl">
-        <span class="lbl" id="examsLbl">Kỳ thi đang ôn <span class="req">*</span> <span class="muted" style="font-weight:400">(chọn một hoặc nhiều)</span></span>
-        <div class="chips">${PROGRAMS.map(g => `<label class="chip"><input type="checkbox" name="exams" value="${g.id}" ${exams.includes(g.id) ? 'checked' : ''}>${ic(g.ico)}<span>${esc(g.name)}</span></label>`).join('')}</div>
-        <div class="ferr" id="e_exams"></div>
-      </div>
-      ${field('referrer', 'Người giới thiệu', `<input class="input" id="d_referrer" name="referrer" maxlength="80" placeholder="Không bắt buộc — VD: Nguyễn Văn B" value="${esc(p.referrer || '')}">`, false)}
+      ${!p.company && p.org ? `<p class="hint">Nơi công tác đã khai báo trước đây: ${esc(p.org)}. Hãy nhập riêng công ty và đơn vị.</p>` : ''}
       <div class="note note-err" id="dErr" role="alert"></div>
       <div class="actions">
         <button class="btn btn-pri" type="submit">${submitText}</button>
@@ -442,9 +435,8 @@ function renderDecl(mode) {
 function declSummary(p) {
   const row = (k, v) => `<dt>${k}</dt><dd>${v || '<span class="muted">—</span>'}</dd>`;
   return `<dl class="kv">
-    ${row('Họ và tên', esc(p.name))}${row('Email', esc(p.email))}${row('Số điện thoại', esc(p.phone))}
-    ${row('Đơn vị', esc(p.org))}${row('Kỳ thi đang ôn', esc((p.exams || []).map(programShort).join(', ')))}
-    ${row('Ngày dự thi', esc(isoToVn(p.examDate)))}${row('Người giới thiệu', esc(p.referrer))}</dl>`;
+    ${row('Tên tài khoản', esc(p.name))}${row('Email đăng nhập', esc(p.email))}
+    ${workRows(p)}</dl>`;
 }
 function renderWaiting() {
   const p = profile;

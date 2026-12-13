@@ -4,7 +4,7 @@
    Quyền thật nằm ở firestore.rules — giao diện chỉ ẩn những gì không được làm. */
 import {
   PROGRAMS, ROLE_LABEL, STATUS_LABEL, STATUS_BADGE, PROVIDER_LABEL, $, $$, esc, isStaff, isAdminP, effectiveStatus,
-  fmtDate, fmtDateTime, dateInputToMs, msToDateInput, isoToVn, timeAgo, isEmail, errMsg,
+  fmtDate, fmtDateTime, dateInputToMs, msToDateInput, isoToVn, timeAgo, isEmail, errMsg, workRows, readDecl, validateDecl,
   paintThemeButtons, toast, busy, demoBadge, programShort, ic, subjectIcon, MOTIF,
 } from './common.js';
 import { loadBackend } from './backend.js';
@@ -194,12 +194,6 @@ const readPrograms = form => $$('input[name=progs]:checked', form).map(i => i.va
 const progText = list => (list && list.length ? list.map(programShort).join(', ') : 'Tất cả');
 const sameList = (a, b) => [...(a || [])].sort().join() === [...(b || [])].sort().join();
 
-function declRows(p) {
-  const row = (k, v) => `<dt>${k}</dt><dd>${v || '<span class="muted">—</span>'}</dd>`;
-  return row('Số điện thoại', esc(p.phone)) + row('Đơn vị', esc(p.org))
-    + row('Kỳ thi đang ôn', esc((p.exams || []).map(programShort).join(', ')))
-    + row('Ngày dự thi', esc(isoToVn(p.examDate))) + row('Người giới thiệu', esc(p.referrer));
-}
 const statusBadge = p => { const s = effectiveStatus(p); return `<span class="badge ${STATUS_BADGE[s] || 'b-gray'}">${esc(STATUS_LABEL[s] || s)}</span>`; };
 const roleBadge = r => `<span class="badge ${r === 'admin' ? 'b-purple' : r === 'qtv' ? 'b-blue' : 'b-gray'}">${esc(ROLE_LABEL[r] || r)}</span>`;
 const provBadge = p => `<span class="badge b-gray">${p.provider === 'google' ? 'Google' : 'Email'}</span>`;
@@ -216,7 +210,7 @@ function renderPending() {
     <div class="req-list">${st.pending.map(p => `<article class="req-card">
       <div class="hd"><b>${esc(p.name)}</b>${provBadge(p)}<span class="when" title="${esc(fmtDateTime(p.submittedAt))}">Gửi ${esc(timeAgo(p.submittedAt))}</span></div>
       <div class="u-mail">${esc(p.email)}</div>
-      <dl class="kv">${declRows(p)}</dl>
+      <dl class="kv">${workRows(p)}</dl>
       ${p.rejectReason ? `<div class="prev">↺ Gửi lại sau khi bị từ chối${p.rejectedByName ? ' (bởi ' + esc(p.rejectedByName) + ')' : ''}: “${esc(p.rejectReason)}”</div>` : ''}
       <div class="actions">
         <button type="button" class="btn btn-pri btn-sm" data-approve="${esc(p.id)}">✓ Duyệt</button>
@@ -249,7 +243,7 @@ function approveDialog(p) {
   if (admin) bindExpiry(form);
 }
 
-const REJECT_QUICK = ['Thông tin chưa đầy đủ — vui lòng ghi rõ công ty và chi nhánh.', 'Không xác minh được đơn vị công tác.', 'Số điện thoại chưa đúng.', 'Không thuộc đối tượng sử dụng.'];
+const REJECT_QUICK = ['Thông tin chưa đầy đủ — vui lòng ghi rõ công ty và chi nhánh.', 'Không xác minh được đơn vị công tác.', 'Tên tài khoản chưa rõ.', 'Không thuộc đối tượng sử dụng.'];
 function rejectDialog(p) {
   if (!p) return;
   const form = openDialog({
@@ -295,7 +289,7 @@ function renderUsers(fresh) {
   if (!el || !st.users) return;
   if (fresh || !$('#uBody')) {
     el.innerHTML = `<div class="toolbar">
-        <input class="input grow" type="search" id="uQ" placeholder="Tìm tên, email, SĐT, đơn vị…" aria-label="Tìm tài khoản" value="${esc(st.filter.q)}">
+        <input class="input grow" type="search" id="uQ" placeholder="Tìm tên, email, công ty, đơn vị…" aria-label="Tìm tài khoản" value="${esc(st.filter.q)}">
         <select class="input" id="uSt" aria-label="Lọc trạng thái"><option value="">Mọi trạng thái</option>
           ${['active', 'pending', 'expired', 'rejected', 'locked'].map(s => `<option value="${s}">${STATUS_LABEL[s]}</option>`).join('')}</select>
         <select class="input" id="uRole" aria-label="Lọc vai trò"><option value="">Mọi vai trò</option>
@@ -320,7 +314,7 @@ function paintRows() {
   const rows = all.filter(u => {
     if (f.status && effectiveStatus(u) !== f.status) return false;
     if (f.role && u.role !== f.role) return false;
-    if (q && ![u.name, u.email, u.phone, u.org, u.referrer].join(' ').toLowerCase().includes(q)) return false;
+    if (q && ![u.name, u.email, u.company, u.department, u.org].join(' ').toLowerCase().includes(q)) return false;
     return true;
   }).sort((a, b) => (ST_ORDER[effectiveStatus(a)] ?? 9) - (ST_ORDER[effectiveStatus(b)] ?? 9)
     || String(a.name || a.email).localeCompare(String(b.name || b.email), 'vi'));
@@ -331,7 +325,7 @@ function paintRows() {
     + (rows.length !== all.length ? ` — đang hiện ${rows.length}` : '');
   $('#uBody').innerHTML = rows.length ? rows.map(u => `<tr>
       <td class="u-main"><div class="u-name">${esc(u.name || '(chưa có tên)')}${u.id === me.id ? ' <span class="badge b-blue">bạn</span>' : ''}</div>
-        <div class="u-mail">${esc(u.email)}</div>${u.org ? `<div class="u-mail">${esc(u.org)}</div>` : ''}</td>
+        <div class="u-mail">${esc(u.email)}</div><div class="u-mail">${esc([u.company, u.department].filter(Boolean).join(" · ") || u.org)}</div></td>
       <td data-l="Vai trò">${roleBadge(u.role)}</td>
       <td data-l="Trạng thái">${statusBadge(u)}</td>
       <td data-l="Hạn dùng">${u.expiresAt ? esc(fmtDate(u.expiresAt)) : '<span class="muted">Không hạn</span>'}</td>
@@ -355,7 +349,7 @@ function editDialog(u) {
     title: esc(u.name || u.email),
     sub: `${esc(u.email)} · ${esc(PROVIDER_LABEL[u.provider] || u.provider || '')}`,
     body: `<div class="sec-title">Khai báo</div>
-      <dl class="kv">${declRows(u)}</dl>
+      <dl class="kv">${workRows(u)}</dl>
       ${meta ? `<div class="hint">${meta}</div>` : ''}
       <div class="sec-title">Quyền &amp; trạng thái</div>
       <div class="grid2">
@@ -541,17 +535,17 @@ function renderCreate() {
       <div class="grid2">
         <div class="field"><label for="cEmail">Email <span class="req">*</span></label>
           <input class="input" id="cEmail" name="email" type="email" inputmode="email" autocomplete="off" spellcheck="false" placeholder="VD: abcd@gmail.com"></div>
-        <div class="field"><label for="cName">Họ và tên <span class="req">*</span></label>
+        <div class="field"><label for="cName">Tên tài khoản <span class="req">*</span></label>
           <input class="input" id="cName" name="name" maxlength="80" autocomplete="off" placeholder="VD: Nguyễn Văn A"></div>
       </div>
       <div class="grid2">
-        <div class="field"><label for="cPhone">Số điện thoại</label>
-          <input class="input" id="cPhone" name="phone" type="tel" maxlength="20" autocomplete="off" placeholder="VD: 0901 234 567"></div>
-        <div class="field"><label for="cRole">Vai trò</label>
-          <select class="input" id="cRole" name="role"><option value="user">Người dùng</option><option value="qtv">Quản trị viên</option></select></div>
+        <div class="field"><label for="cCompany">Công ty công tác <span class="req">*</span></label>
+          <input class="input" id="cCompany" name="company" maxlength="150" autocomplete="off" required></div>
+        <div class="field"><label for="cDepartment">Đơn vị công tác <span class="req">*</span></label>
+          <input class="input" id="cDepartment" name="department" maxlength="150" autocomplete="off" required></div>
       </div>
-      <div class="field"><label for="cOrg">Công ty / phòng ban / chi nhánh</label>
-        <input class="input" id="cOrg" name="org" maxlength="150" autocomplete="off" placeholder="VD: Công ty Chứng khoán ABC — Phòng Môi giới (để trống nếu không có)"></div>
+      <div class="field"><label for="cRole">Vai trò</label>
+        <select class="input" id="cRole" name="role"><option value="user">Người dùng</option><option value="qtv">Quản trị viên</option></select></div>
       <div class="sec-title">Hạn sử dụng</div>
       ${expiryPicker(null, '')}
       <div class="sec-title">Kỳ thi được mở</div>
@@ -566,10 +560,11 @@ function renderCreate() {
   form.onsubmit = async e => {
     e.preventDefault();
     const v = n => form.elements[n].value.trim().replace(/\s+/g, ' ');
-    const data = { email: v('email').toLowerCase(), name: v('name'), phone: v('phone'), org: v('org'), role: form.elements.role.value };
+    const data = { email: v('email').toLowerCase(), ...readDecl(form), role: form.elements.role.value };
     const show = (m, k) => { msg.className = 'note note-' + k; msg.innerHTML = m; };
     if (!isEmail(data.email)) return show('Nhập địa chỉ email hợp lệ.', 'err');
-    if (data.name.length < 2) return show('Nhập họ tên.', 'err');
+    const firstError = Object.values(validateDecl(data))[0];
+    if (firstError) return show(firstError, 'err');
     try { data.expiresAt = readExpiry(form); } catch (x) { return show(esc(x.userMessage), 'err'); }
     data.programs = readPrograms(form);
     const done = busy(e.submitter || form.querySelector('button[type=submit]'), 'Đang tạo…');
@@ -578,7 +573,7 @@ function renderCreate() {
       show(`✓ Đã tạo tài khoản <b>${esc(data.email)}</b> và gửi thư đặt mật khẩu.`
         + (be.mode === 'demo' ? ` 🧪 Demo: bấm “Quên mật khẩu” ở trang đăng nhập để đặt mật khẩu <code>${esc(be.demoPassword)}</code>.` : ''), 'ok');
       if (st.users) st.users.push({ id: uid, uid, ...data, status: 'active', provider: 'password', createdAt: Date.now(), approvedAt: Date.now(), createdByName: myName(), approvedByName: myName() });
-      ['email', 'name', 'phone', 'org'].forEach(n => { form.elements[n].value = ''; });
+      ['email', 'name', 'company', 'department'].forEach(n => { form.elements[n].value = ''; });
       form.elements.email.focus();
     } catch (x) {
       console.error(x);

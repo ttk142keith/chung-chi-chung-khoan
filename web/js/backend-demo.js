@@ -17,7 +17,7 @@ function seed() {
     if (p) {
       prof[uid] = {
         uid, email, provider: acc[email].provider,
-        name: '', phone: '0901234567', org: 'Công ty Chứng khoán ABC — Hội sở', exams: ['cccm'], examDate: '', referrer: '',
+        name: '', company: 'Chứng khoán ABC', department: 'Hội sở',
         role: 'user', status: 'pending', programs: [], expiresAt: null,
         createdAt: now - 20 * DAY, updatedAt: now - 2 * DAY, submittedAt: now - 2 * DAY, ...p,
       };
@@ -26,8 +26,8 @@ function seed() {
   add('admin@demo.test', {}, { name: 'Admin Demo', role: 'admin', status: 'active', approvedAt: now - 20 * DAY, lastActiveAt: now - 3600e3 });
   add('qtv@demo.test', {}, { name: 'Quản Trị Viên Demo', role: 'qtv', status: 'active', approvedAt: now - 15 * DAY, org: 'Công ty Chứng khoán ABC — Phòng Đào tạo' });
   add('hocvien@demo.test', {}, { name: 'Nguyễn Văn Học', status: 'active', exams: ['cchn'], programs: ['cchn'], expiresAt: now + 60 * DAY, examDate: '2027-01-16', approvedByName: 'Admin Demo', approvedAt: now - 10 * DAY, lastActiveAt: now - 5 * 3600e3 });
-  add('choduyet1@gmail.com', { provider: 'google' }, { name: 'Trần Thị Chờ', phone: '0912 345 678', org: 'Công ty Chứng khoán XYZ — CN Hà Nội', exams: ['cchn', 'cccm'], examDate: '2027-02-20', referrer: 'Anh Tuấn (HN)', submittedAt: now - 3 * 3600e3 });
-  add('choduyet2@demo.test', {}, { name: 'Lê Văn Đợi', phone: '0987654321', org: 'Công ty ABC', exams: ['cchnqlq'], referrer: '', submittedAt: now - 26 * 3600e3, rejectReason: 'Chưa ghi rõ chi nhánh', rejectedByName: 'Quản Trị Viên Demo', rejectedAt: now - 30 * 3600e3 });
+  add('choduyet1@gmail.com', { provider: 'google' }, { name: 'Trần Thị Chờ', company: 'Công ty Chứng khoán XYZ — CN Hà Nội', department: 'Hội sở', exams: ['cchn', 'cccm'], examDate: '2027-02-20', referrer: 'Anh Tuấn (HN)', submittedAt: now - 3 * 3600e3 });
+  add('choduyet2@demo.test', {}, { name: 'Lê Văn Đợi', company: 'Công ty ABC', department: 'Hội sở', exams: ['cchnqlq'], referrer: '', submittedAt: now - 26 * 3600e3, rejectReason: 'Chưa ghi rõ chi nhánh', rejectedByName: 'Quản Trị Viên Demo', rejectedAt: now - 30 * 3600e3 });
   add('tuchoi@demo.test', {}, { name: 'Phạm Bị Từ Chối', status: 'rejected', org: 'Không rõ', rejectReason: 'Không xác minh được đơn vị công tác. Vui lòng ghi rõ công ty và chi nhánh.', rejectedByName: 'Admin Demo', rejectedAt: now - DAY });
   add('khoa@demo.test', {}, { name: 'Hoàng Bị Chặn', status: 'locked', lockReason: 'Chia sẻ tài khoản cho người khác.', approvedAt: now - 12 * DAY });
   add('hethan@demo.test', {}, { name: 'Võ Hết Hạn', status: 'active', expiresAt: now - 2 * DAY, approvedAt: now - 90 * DAY });
@@ -169,15 +169,15 @@ export function createBackend() {
     async approve(target, opts, me) {
       await wait();
       const mine = myProfile(), p = db.profiles[target.id];
-      if (!isStaffP(mine) || !p) throw fail('permission-denied');
-      if (!isAdminP(mine) && (p.status !== 'pending' || (opts && Object.keys(opts).length))) throw fail('permission-denied');
+      if (!isStaffP(mine) || p?.status !== 'pending' || p.updatedAt !== target.updatedAt) throw fail('permission-denied');
+      if (!isAdminP(mine) && opts && Object.keys(opts).length) throw fail('permission-denied');
       Object.assign(p, { status: 'active', approvedBy: mine.uid, approvedByName: mine.name, approvedAt: Date.now(), updatedAt: Date.now() }, opts || {});
       audit('approve', p, opts, me); save();
     },
     async reject(target, reason, me) {
       await wait();
       const mine = myProfile(), p = db.profiles[target.id];
-      if (!isStaffP(mine) || !p || (!isAdminP(mine) && p.status !== 'pending')) throw fail('permission-denied');
+      if (!isStaffP(mine) || p?.status !== 'pending' || p.updatedAt !== target.updatedAt) throw fail('permission-denied');
       Object.assign(p, { status: 'rejected', rejectReason: reason, rejectedBy: mine.uid, rejectedByName: mine.name, rejectedAt: Date.now(), updatedAt: Date.now() });
       audit('reject', p, { reason }, me); save();
     },
@@ -201,8 +201,7 @@ export function createBackend() {
       db.accounts[email] = { uid, password: null, verified: false, provider: 'password' };
       const now = Date.now();
       db.profiles[uid] = {
-        uid, email, provider: 'password', name: data.name, phone: data.phone || '', org: data.org || '',
-        exams: [], examDate: '', referrer: '', role: data.role || 'user', status: 'active',
+        uid, email, provider: 'password', name: data.name, company: data.company, department: data.department, role: data.role || 'user', status: 'active',
         expiresAt: data.expiresAt || null, programs: data.programs || [],
         createdBy: mine.uid, createdByName: mine.name, approvedBy: mine.uid, approvedByName: mine.name,
         createdAt: now, updatedAt: now, approvedAt: now,

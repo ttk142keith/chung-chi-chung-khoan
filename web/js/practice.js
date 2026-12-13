@@ -14,6 +14,8 @@ import { createSync } from './progress-sync.js';
 
 const VER = '20261207c';                    // đổi khi sửa các file bên dưới để trình duyệt không dùng bản cũ
 const st = { started: false, sync: null };
+// Phase 1 chỉ mở trang học. Phase 2 cung cấp hàm tải Quảng trường theo QUANG-TRUONG.md.
+const loadPlaza = null;
 
 window.addEventListener('cccm:bank-ready', e => {
   if (st.started) return location.reload();
@@ -59,6 +61,12 @@ async function mount(bank) {
   };
   if (sync) { window.CCCM.flushProgress = sync.flush; sync.paint(); }
   await loadScript(`js/practice/ontap.js?v=${VER}`);
+  if (loadPlaza) {
+    // Lỗi ở tính năng tùy chọn không được làm gián đoạn việc học.
+    import('./plaza-entry.js').then(({ attachPlaza }) => {
+      if (host.contains(root) && !root.hidden) attachPlaza(root, loadPlaza);
+    }).catch(err => console.error('Không gắn được nút Quảng trường', err));
+  }
 }
 
 function loadCss(href) {
