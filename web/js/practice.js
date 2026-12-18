@@ -12,7 +12,7 @@
 import { PROGRAMS, isStaff, esc } from './common.js';
 import { createSync } from './progress-sync.js';
 
-const VER = '20261207c';                    // đổi khi sửa các file bên dưới để trình duyệt không dùng bản cũ
+const VER = '20261218a';                    // đổi khi sửa các file bên dưới để trình duyệt không dùng bản cũ
 const st = { started: false, sync: null };
 // Phase 1 chỉ mở trang học. Phase 2 cung cấp hàm tải Quảng trường theo QUANG-TRUONG.md.
 const loadPlaza = null;
