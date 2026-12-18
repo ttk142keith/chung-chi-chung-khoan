@@ -1411,13 +1411,12 @@ function loadProg(sid){
 
 /* ================= MÀN CHỌN KỲ THI ================= */
 function progStats(pid){
-  var q=0,c=0,v=0,n=0;
+  var q=0,c=0,n=0;
   SUBJECTS.filter(function(s){return s.program===pid}).forEach(function(s){
     var d=DATA[s.id]; if(!d) return;
     n++; q+=(d.questions||[]).length; c+=(d.chapters||[]).length;
-    v+=(d.questions||[]).filter(function(x){return x.verified}).length;
   });
-  return {subjects:n,questions:q,chapters:c,verified:v};
+  return {subjects:n,questions:q,chapters:c};
 }
 function renderPrograms(){
   $('#progGrid').innerHTML=PROGRAMS.map(function(p){
@@ -1430,7 +1429,6 @@ function renderPrograms(){
       +'<div class="pc-facts">'+p.facts.map(function(f){return '• '+esc(f)}).join('<br>')+'</div>'
       +'<div class="pc-facts" style="margin-top:10px;color:var(--vds-text-primary)">'
         +'🗂️ <b>'+st.subjects+'</b> môn &nbsp;·&nbsp; 📚 <b>'+st.questions+'</b> câu'
-        +(st.verified?' &nbsp;·&nbsp; ✅ <b>'+st.verified+'</b> đáp án gốc':'')
         +(st.chapters?' &nbsp;·&nbsp; 📖 <b>'+st.chapters+'</b> chương':'')+'</div>'
       +'<div class="pc-go">'+(ready?'Bắt đầu ôn →':'Đang cập nhật nội dung →')+'</div>'
       +'</div>';
