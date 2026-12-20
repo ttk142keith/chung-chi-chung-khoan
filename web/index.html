@@ -72,9 +72,16 @@ html.ttk-v2:not([data-theme=dark]){--ttk-bg:#f8f7f2;--ttk-surface:#fffefa;--ttk-
 @media(min-width:821px){.ttk-v2 #gate:has(#loginForm){row-gap:4px}.ttk-v2 #gate:has(#loginForm) .gate-foot{grid-column:2;grid-row:2;text-align:center}.ttk-v2 #gate:has(#loginForm)::before{grid-row:1;grid-column:1}}
 .ttk-v2 #gate[hidden],.ttk-v2 #app[hidden]{display:none!important}
 
+/* Nội dung môn học dùng chung khung với danh sách môn. */
+@media(min-width:960px){
+ .ttk-v2 #practice #subject{width:100%;max-width:none}
+ .ttk-v2 #practice #chapList>.grid{grid-template-columns:repeat(3,minmax(0,1fr))}
+ .ttk-v2 body:is(.one-on,.exone-on) #practice :is(.one-bar,.ex-ob){padding-inline:0}
+ .ttk-v2 #practice :is(.one-bar,.ex-ob) .ob-in{max-width:1230px;padding-inline:clamp(16px,4vw,42px)}
+}
 </style>
 <script id="ttk-ui-v2-script">
-/* TTK · V2.3 */
+/* TTK · V2.4 */
 (function(){
 'use strict';
 if(new URLSearchParams(location.search).get('ui')==='classic')return;
@@ -273,7 +280,13 @@ function hero(eyebrow,title,detail,act,label,link,linkLabel){
    const v=DATA[s.id]||{},p=loadProg(s.id)||{},history=p.history||[],stats=Object.values(p.stats||{});
    const n=(v.questions||[]).length, d=Math.min(n,stats.length),g=groups.find(p=>p.id===s.program);
    const bookmarks=(p.bookmarks||[]).length;
-   return {id:s.id,g,i,k:Object.hasOwn(artId,s.id)?artId[s.id]:3+i%9,name:String(s.name||s.id).replace(/^CCHN [^·]+·\s*/i,''),n,d,chapters:v.chapters?.length||0,ai:s.aiBank,resume:p.resume,seen:sum(stats,'seen'),correct:sum(stats,'correct'),wrong:stats.filter(t=>t.wrong>0).length,bookmarks,history,attempts:history.length,started:!!(d||history.length||p.resume),tabs:s.tabs||['hoc','luyen','thi','tiendo']};
+   // Chỉ mở môn rồi thoát cũng tạo một session trống.
+   const session=p.session||{},exam=session.exam;
+   const pendingExam=!!(Array.isArray(exam?.qids)&&exam.qids.length&&!(exam.useTimer&&exam.left<=0));
+   const reading=session.chapter!=null&&Array.isArray(v.chapters)&&v.chapters.some(c=>c.chapter===session.chapter);
+   const started=!!(d||history.length||p.resume||pendingExam||reading);
+   const continueExam=pendingExam&&(session.tab==='thi'||(!p.resume&&!reading));
+   return {id:s.id,g,i,k:Object.hasOwn(artId,s.id)?artId[s.id]:3+i%9,name:String(s.name||s.id).replace(/^CCHN [^·]+·\s*/i,''),n,d,chapters:v.chapters?.length||0,ai:s.aiBank,resume:p.resume,seen:sum(stats,'seen'),correct:sum(stats,'correct'),wrong:stats.filter(t=>t.wrong>0).length,bookmarks,history,attempts:history.length,started,pendingExam,continueExam,tabs:s.tabs||['hoc','luyen','thi','tiendo']};
   });
   for (const g of groups) {
    g.courses=courses.filter(s=>s.g===g);
@@ -314,9 +327,46 @@ function hero(eyebrow,title,detail,act,label,link,linkLabel){
    <div class="tabs">${[['all','Tất cả'],['started','Đang học'],['new','Chưa học']].map(([f,t])=>`<button class="${filter===f?'active':''}" aria-pressed="${filter===f}" data-act="filter:${f}">${t}</button>`).join('')}</div></div>
    <div class="grid subjectgrid" id="cells">${cells()}</div></section>`;
   }
+  function progressCard(s){
+   const rate=100*s.d/s.n;
+   const percent=rate>0&&rate<1?'&lt;1':rate>99&&rate<100?'&gt;99':Math.round(rate);
+   const answerCount=fmt(s.d)+' / '+fmt(s.n)+' câu';
+   const scores=s.history.map(h=>Math.min(100,count(h.pct)));
+   const expanded=v.expanded?.has(s.id)===true;
+   const detailsId='progress-detail-'+s.i;
+   const details=expanded?`<div class="progress-breakdown" id="${detailsId}">
+    <dl>
+     <div><dt>Chưa luyện</dt><dd>${fmt(s.n-s.d)} câu</dd></div>
+     <div><dt>Từng trả lời sai</dt><dd>${fmt(s.wrong)} câu</dd></div>
+     <div><dt>Kết quả thi thử${scores.length?' gần đây':''}</dt><dd>${scores.length?scores.slice(0,5).map(n=>fmt(n)+'%').join(' · '):'Chưa thi thử'}</dd></div>
+    </dl>
+    <div class="progress-tools">${s.wrong?btn('weak:'+s.i,'Ôn câu hay sai'):''}${btn('progress:'+s.i,'Xem toàn bộ tiến độ')}</div>
+   </div>`:`<div id="${detailsId}" hidden></div>`;
+   return `<article class="progress-entry" aria-labelledby="progress-name-${s.i}">
+    <div class="progress-main">
+     <div class="progress-dial" role="progressbar" aria-label="Tỷ lệ câu đã luyện của môn ${esc(s.name)}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Number(rate.toFixed(2))}" aria-valuetext="${answerCount}" style="--done:${rate}%"><span>${percent}%</span></div>
+     <div>
+      <div class="progress-kind">${esc(s.g.name)}</div>
+      <h3 id="progress-name-${s.i}">${esc(s.name)}</h3>
+      <div class="progress-facts"><span><strong>${fmt(s.d)}</strong> / ${fmt(s.n)} câu</span>
+       ${s.attempts?`<span>${fmt(s.attempts)} lượt thi</span><span>Cao nhất <strong>${fmt(Math.max(...scores))}%</strong></span>`:s.pendingExam?'':'<span>Chưa thi thử</span>'}
+       ${s.pendingExam?'<span>Đang thi dở</span>':''}
+      </div>
+     </div>
+     <div class="progress-buttons">
+      <button type="button" class="link progress-toggle" data-act="details:${s.i}" aria-expanded="${expanded}" aria-controls="${detailsId}">${expanded?'Thu gọn':'Chi tiết'}</button>
+      <button type="button" class="primary" data-act="${s.continueExam?'thi':'open'}:${s.i}">Học tiếp</button>
+     </div>
+    </div>${details}
+   </article>`;
+  }
   function progress(){
+   const active=courses.filter(s=>s.n&&s.started);
    return title('Tiến độ học tập','Kết quả theo các kỳ thi được mở cho tài khoản của bạn.')+stats+
-    `<section class="section"><div class="sectionhead"><h2>Tiến độ từng môn</h2></div><div class="panel">${courses.filter(s=>s.n).map(s=>`<div class="prog"><div class="between flexible"><div><small>${esc(s.g.name)}</small><h3>${esc(s.name)}</h3></div>${btn('progress:'+s.i,'Chi tiết →')}</div>${bar(s.d,s.n)}<div class="between flexible"><small>${fmt(s.d)} / ${fmt(s.n)} câu · ${s.attempts} lượt thi${s.attempts?' · Cao nhất '+Math.max(...s.history.map(h=>count(h.pct)))+'%':''}</small>${s.wrong?btn('weak:'+s.i,'Ôn câu hay sai'):btn('open:'+s.i,s.started?'Học tiếp':'Vào học')}</div></div>`).join('')||'Chưa có môn học.'}</div></section>
+    `<section class="section">
+     <div class="sectionhead"><h2>Tiến độ từng môn</h2>${active.length?`<span class="progress-count">${active.length} môn đã bắt đầu</span>`:''}</div>
+     <div class="course-progress">${active.length?active.map(progressCard).join(''):empty('Bạn chưa bắt đầu môn nào.','Chọn một môn để luyện tập.')}</div>
+    </section>
     <section class="section"><div class="sectionhead"><h2>Lịch sử thi gần đây</h2></div><div class="panel">${recent(12)}</div></section>`;
   }
   function saved(){
@@ -339,6 +389,54 @@ function hero(eyebrow,title,detail,act,label,link,linkLabel){
   return {render,cells};
  }
 
+ const progressStyle=`
+/* Thẻ tiến độ từng môn */
+.course-progress{display:grid;gap:14px;grid-template-columns:minmax(0,1fr);font-variant-numeric:tabular-nums}
+.course-progress .progress-entry{padding:18px 21px;min-width:0;background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:14px;box-shadow:0 2px 3px #17382305}
+.progress-entry:focus-within{border-color:var(--green)}
+.progress-main{display:grid;align-items:center;grid-template-columns:auto minmax(0,1fr) auto;gap:16px}
+.progress-dial{display:grid;place-items:center;width:78px;aspect-ratio:1;border-radius:50%;background:conic-gradient(var(--green) var(--done),#e6ebe4 0);color:var(--green)}
+#v2-study[dark] .progress-dial{background:conic-gradient(var(--green) var(--done),#385146 0)}
+.progress-dial span{display:grid;place-items:center;width:calc(100% - 13px);aspect-ratio:1;border-radius:50%;background:var(--card);font-size:19px;font-weight:600}
+.progress-main h3{font:600 17px/1.34 "Segoe UI",Arial,sans-serif;color:var(--ink);letter-spacing:normal;overflow-wrap:anywhere}
+.progress-kind,.progress-facts,.progress-count{color:#586c61;font-size:13px;line-height:1.45}
+#v2-study[dark] :is(.progress-kind,.progress-facts,.progress-count){color:var(--muted)}
+.progress-kind{margin-bottom:4px}
+.progress-facts{display:flex;flex-wrap:wrap;gap:4px 12px;margin-top:7px}
+.progress-facts strong{font-weight:600;color:var(--ink)}
+.progress-buttons{display:flex;align-items:center;gap:7px 12px}
+.progress-entry .link,.progress-entry .primary{min-height:37px;padding:6px 3px;font:600 14px/1.3 "Segoe UI",Arial,sans-serif;white-space:nowrap}
+.progress-entry .primary{padding:9px 16px;border:0;border-radius:8px;color:var(--card);background:var(--green)}
+.progress-entry .primary:hover{background:color-mix(in srgb,var(--green),var(--ink) 32%)}
+.progress-toggle:after{content:"";width:6px;height:6px;border-right:1.5px solid currentColor;border-bottom:1.5px solid currentColor;transform:translateY(-2px) rotate(45deg);margin:0 3px}
+.progress-toggle[aria-expanded=true]:after{transform:translateY(2px) rotate(225deg)}
+.progress-breakdown{border-top:1px solid var(--line);margin-top:14px;padding-top:14px}
+.progress-breakdown dl{margin:0;font-size:14px}
+.progress-breakdown dl>div{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:4px 12px;margin-bottom:7px}
+.progress-breakdown dt{color:var(--muted)}
+.progress-breakdown dd{font-weight:600;text-align:right;margin:0;overflow-wrap:anywhere}
+.progress-tools{display:flex;align-items:center;justify-content:space-between;gap:4px 14px;flex-wrap:wrap}
+.progress-entry .progress-tools .link{white-space:normal}
+@media(max-width:800px){
+ .progress-buttons{flex-direction:column-reverse;gap:1px}
+}
+@media(max-width:680px){
+ .course-progress .progress-entry{padding:15px}
+ .progress-main{grid-template-columns:62px minmax(0,1fr);gap:11px 13px}
+ .progress-main h3{font-size:16px}
+ .progress-dial{width:62px}
+ .progress-dial span{font-size:16px}
+ .progress-buttons{grid-column:1/-1;flex-flow:row wrap;justify-content:space-between;gap:7px}
+ .progress-facts{gap:2px 9px}
+}
+@media(max-width:420px){
+ .progress-main{grid-template-columns:54px minmax(0,1fr)}
+ .progress-dial{width:54px}
+ .progress-dial span{width:calc(100% - 10px);font-size:15px}
+}
+@media(pointer:coarse){.progress-entry .link,.progress-entry .primary{min-height:44px}}
+@media(forced-colors:active){.progress-dial{border:2px solid CanvasText}}
+`;
  let detach=null;
  function enhance(){
   if(detach||!window.__CCCM_PRACTICE||typeof SUBJECTS==='undefined'||typeof openSubject!=='function'||typeof loadProg!=='function'||typeof backToPrograms!=='function')return;
@@ -350,14 +448,14 @@ function hero(eyebrow,title,detail,act,label,link,linkLabel){
   if(practice.parentElement?.prepend)practice.parentElement.prepend(host);else practice.before(host);
   if(getComputedStyle(host).getPropertyValue('--hv-active').trim()!=='1'){host.remove();return}
   const root=host.attachShadow({mode:'open'}),node=document.createElement('div'),style=document.createElement('style');
-  node.id='v2-study';node.lang='vi';style.textContent=sheet;
+  node.id='v2-study';node.lang='vi';style.textContent=sheet+progressStyle;
   root.append(style,node);
   const user=window.__CCCM_PRACTICE.uid;
   const key='ttk.v2.'+String(user||'local')+'.';
   const read=(k,f)=>{try{return JSON.parse(localStorage.getItem(key+k))??f}catch{return f}};
   const write=(k,v)=>{try{localStorage.setItem(key+k,JSON.stringify(v));return true}catch{return false}};
   let saved=read('pinned',[]),data=null,lastState='',ob,tob,stopped=false;
-  const v={page:'home',gid:'',query:'',filter:'all',pins:new Set(Array.isArray(saved)?saved:[]),goal:Math.min(100000,Math.max(1,Math.round(count(read('goal',100))||100))),pick:''};
+  const v={page:'home',gid:'',query:'',filter:'all',expanded:new Set(),pins:new Set(Array.isArray(saved)?saved:[]),goal:Math.min(100000,Math.max(1,Math.round(count(read('goal',100))||100))),pick:''};
   const theme=()=>node.toggleAttribute('dark',document.documentElement.getAttribute('data-theme')==='dark');
   function unmount(){
    stopped=true;ob?.disconnect();tob?.disconnect();host.remove();app.removeAttribute('data-ttk');detach=null;
@@ -418,6 +516,10 @@ function hero(eyebrow,title,detail,act,label,link,linkLabel){
    const [a,i]=id.split(':'),s=data.courses[Number(i)];
    if(a==='go')goto(i);
    else if(a==='exam')choose(data.groups[Number(i)]);
+   else if(a==='details'&&s){
+    if(v.expanded.has(s.id))v.expanded.delete(s.id);else v.expanded.add(s.id);
+    draw();
+   }
    else if(a==='pick'){v.pick=i;goto('picker')}
    else if(a==='filter'){if(i==='reset')v.query='';v.filter=i==='reset'?'all':i;draw()}
    else if(a==='star'&&s){if(v.pins.has(s.id))v.pins.delete(s.id);else v.pins.add(s.id);if(!write('pinned',[...v.pins]))window.alert('Trình duyệt chỉ cho phép lưu trong phiên này.');draw()}
