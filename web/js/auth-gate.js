@@ -18,6 +18,8 @@ import { loadBank, clearBankCache } from './bank-loader.js';
 import './practice.js';                    // phần luyện đề / thi thử / lý thuyết, mở khi có 'cccm:bank-ready'
 
 const gate = $('#gate'), appEl = $('#app');
+// Cổng học viên dùng chung tranh minh họa. ?ui=classic giữ bố cục gốc.
+const campusTemplate = document.documentElement.classList.contains('ttk-v2') ? $('#ttk-campus') : null;
 let be = null, user = null, profile = null, unsubProfile = null, unsubPending = null, expiryTimer = null;
 const ui = { editing: false, appShown: false, lastHtml: '', justSent: false, loginNotice: '', kicking: false };
 const bank = { seq: 0, key: '' };
@@ -133,13 +135,16 @@ const track = (name, params) => { if (be) be.track(name, params); };
 
 /* ======================= khung chung ======================= */
 function showGate(html, { wide = false, powered = false } = {}) {
+  const campus = powered && !!campusTemplate;
   const full = `<div class="gate-card${wide ? ' wide' : ''}">${html}</div>
-    <div class="gate-foot">Chỉ dành cho người dùng đã được duyệt.
+    <div class="gate-foot">${campus ? '' : 'Chỉ dành cho người dùng đã được duyệt.'}
     ${powered ? '<div class="powered">Powered by <b>TTK</b></div>' : ''}</div>`;   // "Powered by" chỉ ở trang đăng nhập
   appEl.hidden = true; gate.hidden = false;
   if (full === ui.lastHtml && gate.firstElementChild) return false;   // không vẽ lại khi không có gì đổi
   ui.lastHtml = full;
+  gate.classList.toggle('campus', campus);
   gate.innerHTML = full;
+  if (campus) gate.firstElementChild.prepend(campusTemplate.content.cloneNode(true));
   paintThemeButtons();
   const f = gate.querySelector('[data-autofocus]');
   if (f && matchMedia('(pointer:fine)').matches) f.focus();
@@ -200,9 +205,16 @@ function renderLogin(view = 'login', opts = {}) {
   if (view === 'register') return renderRegister(opts);
   if (view === 'forgot') return renderForgot(opts);
   const inApp = isInAppBrowser();
+  const forgot = '<button type="button" class="link" id="toForgot">Quên mật khẩu?</button>';
+  const passwordLabel = '<label for="lPw">Mật khẩu</label>';
+  const lead = campusTemplate ? 'Tiếp tục ôn thi chứng chỉ chứng khoán.'
+    : 'Dùng Google hoặc email. Tài khoản mới cần được Admin hoặc quản trị viên duyệt.';
+  const signUpInfo = campusTemplate
+    ? '<div class="campus-note">Tài khoản mới cần được quản trị viên duyệt.</div>'
+    : '<div class="small muted" style="margin-top:4px">Lần đầu dùng Google, chọn “Tiếp tục với Google” rồi điền hồ sơ.</div>';
   showGate(`
     <h2>Đăng nhập</h2>
-    <p class="lead">Dùng Google hoặc email. Tài khoản mới cần được Admin hoặc quản trị viên duyệt.</p>
+    <p class="lead">${lead}</p>
     ${opts.notice || ''}
     ${inApp ? `<div class="note note-warn">Bạn đang mở trong Zalo / Facebook — Google không cho đăng nhập ở đây.
       Bấm <b>⋯</b> ở góc trên → <b>Mở bằng trình duyệt</b>, hoặc dùng email + mật khẩu bên dưới.</div>` : ''}
@@ -214,15 +226,15 @@ function renderLogin(view = 'login', opts = {}) {
     <form id="loginForm" novalidate>
       <div class="field"><label for="lEmail">Email đăng nhập</label>
         <input class="input" id="lEmail" name="email" type="email" inputmode="email" autocomplete="username" spellcheck="false" placeholder="VD: abcd@gmail.com" value="${esc(opts.email || '')}" data-autofocus></div>
-      <div class="field"><label for="lPw">Mật khẩu</label>
+      <div class="field">${campusTemplate ? `<div class="campus-pw-line">${passwordLabel}${forgot}</div>` : passwordLabel}
         <div class="pw"><input class="input" id="lPw" name="pw" type="password" autocomplete="current-password">
         <button type="button" class="pw-toggle" data-pw-toggle aria-controls="lPw" aria-pressed="false">Hiện</button></div></div>
-      <div class="row-between"><span></span><button type="button" class="link" id="toForgot">Quên mật khẩu?</button></div>
+      ${campusTemplate ? '' : `<div class="row-between"><span></span>${forgot}</div>`}
       <div class="note note-err" id="lErr" role="alert">${esc(opts.error || '')}</div>
       <button class="btn btn-pri btn-block" type="submit" style="margin-top:16px">Đăng nhập</button>
     </form>
     <div class="switch-line">Chưa có tài khoản? <button type="button" class="link" id="toRegister">Đăng ký bằng email</button>
-      <div class="small muted" style="margin-top:4px">Lần đầu dùng Google, chọn “Tiếp tục với Google” rồi điền hồ sơ.</div></div>
+      ${signUpInfo}</div>
     ${demoAccounts()}`, { powered: true });
 
   const err = $('#lErr');
